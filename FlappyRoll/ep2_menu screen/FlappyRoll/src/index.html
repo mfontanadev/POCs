@@ -1,0 +1,474 @@
+<!--
+About the author
+~~~~~~~~~~~~~~~~~~~~
+site: https://mfontanadev.github.io
+twitter: https://twitter.com/mfontanadev
+git: https://github.com/mfontanadev
+linkedin: http://linkedin.com/in/mauricio-fontana/
+-->
+
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" , content="width=device-width, initial-scale=1.0">
+
+    <title>Flappy Roll v1.0 by mfontanadev (#EP2)</title>
+    <style>
+        body {
+            text-align: center;
+            background-color: gray;
+        }
+
+        .canvas-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="canvas-container">
+        <canvas id="CANVAS"></canvas>
+    </div>
+
+    <script>
+        // game constants
+        let config = {
+            general: {
+                // velocity for all the interceptors logic.
+                C_GLUE_FORCE: 8,
+                // delta value when interceptor logic stops cycling.
+                C_INTERCEPTOR_BREAK_VALUE: 0.1
+            },
+            background: {
+                C_ANIM_SPEED: 4,
+                C_BUILDINGS_OFFSET_Y: 216,
+                C_BUILDINGS_WIDTH: 360
+            },
+            // buttons on the bottom bar
+            footerBar: {
+                // distance from the center of the screen (px)
+                C_GAP_SIZE: 35,
+                // y position from the bottom of the screen (px)
+                C_OFFSET_Y: 25,
+                // size (px)
+                C_BUTTON_SIZE: 35,
+                C_TWTTX_URL: "https://x.com/mfontanadev"
+            },
+        }
+
+        // game logic global variables
+        let game = {
+            canvas: {
+                CONTEXT: null,
+                ELEMENT: null,
+                WIDTH: 360,
+                HEIGHT: 640,
+                HALF_WIDTH: 0,
+                HALF_HEIGHT: 0
+            },
+            navigation: {
+                C_SCREEN_MENU: "MENU",
+                C_SCREEN_PLAYING: "PLAYING",
+                C_SCREEN_GAME_OVER: "GAME_OVER",
+                currentScreen: 0
+            },
+            sound: {
+                enabled: true,
+                audioCtx: null
+            },
+            state:
+            {
+                C_STATE_NOT_SET: 0,
+                C_STATE_PLAYER_ALIVE: 1,
+                C_STATE_PLAYER_DYING: 2,
+                currentState: 0
+            }
+        }
+
+        // game variables
+        let cloudImage;
+        let backgroundFooterImage;
+        let buildingsImage;
+        let bannerImage;
+        let titleTextImage;
+        let redRibbonImage;
+        let soundOnImage;
+        let soundOffImage;
+        let creditsImage;
+
+        // classes
+        let background;
+        let titleBanner;
+        let footerBar;
+
+        let menuScreen;
+
+        // **** Entry point ****
+        window.onload = function () {
+            constructors();
+
+            setupGraphicContext();
+
+            loadResources();
+
+            navigateTo(game.navigation.C_SCREEN_MENU);
+
+            gameLoop();
+        };
+
+        function constructors() {
+            game.canvas.HALF_WIDTH = game.canvas.WIDTH >> 1;
+            game.canvas.HALF_HEIGHT = game.canvas.HEIGHT >> 1;
+
+            cloudImage = new Image();
+            backgroundFooterImage = new Image();
+            buildingsImage = new Image();
+            bannerImage = new Image();
+            titleTextImage = new Image();
+            redRibbonImage = new Image();
+            soundOnImage = new Image();
+            soundOffImage = new Image();
+            creditsImage = new Image();
+
+            background = new Background();
+            titleBanner = new TitleBanner();
+            footerBar = new FooterBar();
+
+            // Screens
+            menuScreen = new MenuScreen();
+            menuScreen.reset();
+        }
+
+        function gameLoop() {
+            game.canvas.CONTEXT.clearRect(0, 0, game.canvas.WIDTH, game.canvas.HEIGHT);
+
+            if (game.navigation.currentScreen == game.navigation.C_SCREEN_MENU) {
+                menuScreen.gameLoop();
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // **** Screen classes ****
+        function MenuScreen() {
+            this.reset = function () {
+                background.reset();
+                titleBanner.reset();
+                footerBar.reset();
+            }
+
+            this.gameLoop = function () {
+                this.processInputs();
+            }
+
+            this.processInputs = function () {
+                footerBar.processInputs();
+                this.updateGameLogic();
+            }
+
+            this.updateGameLogic = function () {
+                background.updateGameLogic();
+                titleBanner.updateGameLogic();
+
+                this.render();
+            }
+
+            this.render = function () {
+                background.render();
+                titleBanner.render();
+                footerBar.render();
+            }
+        }
+
+
+        // ***** Classes *****
+        function Interceptor(_glueForce) {
+            this.glueForce = _glueForce;
+            this.current = 0;
+            this.target = 0;
+            this.delta = 0;
+
+            this.reset = function () {
+                this.current = 0;
+                this.target = 0;
+                this.delta = 0;
+            }
+
+            this.updateGameLogic = function () {
+                this.delta = this.getDelta();
+
+                if (this.endReached()) {
+                    this.current = this.target;
+                }
+                else {
+                    this.current += this.delta;
+                }
+            }
+
+            this.getDelta = function () {
+                return ((this.target - this.current) / this.glueForce);
+            }
+
+            this.endReached = function () {
+                return Math.abs(this.delta) < config.general.C_INTERCEPTOR_BREAK_VALUE;
+            }
+
+            this.set = function (_current, _target) {
+                this.current = _current;
+                this.target = _target;
+                this.delta = 0;
+            }
+
+            this.getCurrent = function () {
+                return this.current;
+            }
+
+            this.newTarget = function (_target) {
+                this.target = _target;
+                this.delta = 0;
+            }
+        }
+
+        function Background() {
+
+            this.buildingsOffset = 0;
+            this.buildingsCounter = 0;
+            this.buildingsSpeed = 0;
+
+            this.cloudSpeed = 0;
+            this.cloudCounter = 0;
+            this.cloudX = 0;
+            this.cloudY = 0;
+
+            this.reset = function () {
+                this.buildingsCounter = 0;
+                this.buildingsSpeed = config.background.C_ANIM_SPEED;
+                this.buildingsOffset = 0;
+
+                this.cloudCounter = 0;
+                this.cloudSpeed = this.buildingsSpeed * 3;
+
+                this.arrCloud = [];
+                this.arrCloud.push({ x: 170, y: 146, sizeX: 100, sizeY: 34 });
+                this.arrCloud.push({ x: 24, y: 233, sizeX: 120, sizeY: 38 });
+                this.arrCloud.push({ x: 339, y: 212, sizeX: 150, sizeY: 47 });
+                this.arrCloud.push({ x: 322, y: 331, sizeX: 150, sizeY: 47 });
+                this.arrCloud.push({ x: 87, y: 385, sizeX: 150, sizeY: 47 });
+            }
+
+            this.updateGameLogic = function () {
+                this.updateCloudLogic();
+
+                this.updateBuildingLogic();
+            }
+
+            this.updateBuildingLogic = function () {
+                this.buildingsCounter++;
+                if (this.buildingsCounter > this.buildingsSpeed) {
+                    this.buildingsCounter = 0;
+
+                    this.buildingsOffset = this.buildingsOffset + 1;
+                    if (this.buildingsOffset >= config.background.C_BUILDINGS_WIDTH) {
+                        this.buildingsOffset = 0;
+                    }
+                }
+            }
+
+            this.updateCloudLogic = function () {
+                this.cloudCounter++;
+                if (this.cloudCounter > this.cloudSpeed) {
+                    this.cloudCounter = 0;
+
+                    this.arrCloud.forEach(item => {
+                        item.x -= 1;
+                        if (item.x < -item.sizeX) {
+                            item.x = game.canvas.WIDTH + (item.sizeX >> 1);
+                        }
+                    });
+                }
+            }
+
+            this.render = function () {
+                this.renderSky();
+
+                // Clouds
+                this.arrCloud.forEach(item => {
+                    drawImageCenteredWH(cloudImage, item.x, game.canvas.HEIGHT - item.y, item.sizeX, item.sizeY);
+                });
+
+                // Buildings
+                drawImageCentered(buildingsImage,
+                    config.background.C_BUILDINGS_WIDTH - this.buildingsOffset,
+                    game.canvas.HALF_HEIGHT - config.background.C_BUILDINGS_OFFSET_Y);
+
+                // Ground image at the bottom
+                drawImageCentered(backgroundFooterImage, game.canvas.HALF_WIDTH, game.canvas.HALF_HEIGHT);
+
+            }
+
+            this.renderSky = function () {
+                // Realtime sky gradient effect
+                let grd = game.canvas.CONTEXT.createLinearGradient(0, 0, 0, game.canvas.HEIGHT);
+                grd.addColorStop(0, rgbaToColor(3, 12, 18, 1));
+                grd.addColorStop(0.1, rgbaToColor(30, 30, 64, 1));
+                grd.addColorStop(0.5, rgbaToColor(33, 122, 180, 1));
+                grd.addColorStop(1, rgbaToColor(219, 248, 243, 1));
+                game.canvas.CONTEXT.fillStyle = grd;
+                game.canvas.CONTEXT.fillRect(0, 0, game.canvas.WIDTH, game.canvas.HEIGHT - 60)
+            }
+        }
+
+        function TitleBanner() {
+            this.x = 0;
+            this.y = 0;
+
+            this.interceptor = new Interceptor(config.general.C_GLUE_FORCE);
+
+            this.reset = function () {
+                this.interceptor.reset();
+                this.x = game.canvas.HALF_WIDTH;
+                this.startFadeIn();
+                this.y = this.interceptor.getCurrent();
+            }
+
+            this.updateGameLogic = function () {
+                this.interceptor.updateGameLogic();
+                this.y = this.interceptor.getCurrent();
+            }
+
+            this.render = function () {
+                drawImageCentered(bannerImage, this.x, this.y);
+                drawImageCentered(titleTextImage, this.x, this.y + 10);
+                drawImageCentered(redRibbonImage, this.x, this.y - 40);
+            }
+
+            this.startFadeIn = function () {
+                this.interceptor.set(game.canvas.HEIGHT * 1.5, game.canvas.HEIGHT - 100);
+            }
+
+            this.startFadeOut = function () {
+                this.interceptor.set(game.canvas.HEIGHT - 100, game.canvas.HEIGHT * 1.5);
+            }
+        }
+
+        function FooterBar() {
+            this.iconSoundPosX = 0;
+            this.iconSoundPosY = 0;
+
+            this.imageIconCreditsPosX = 0;
+            this.imageIconCreditsPosY = 0;
+
+            this.reset = function () {
+                this.iconSoundPosX = game.canvas.HALF_WIDTH - config.footerBar.C_GAP_SIZE;
+                this.iconSoundPosY = config.footerBar.C_OFFSET_Y;
+                this.imageIconCreditsPosX = game.canvas.HALF_WIDTH + config.footerBar.C_GAP_SIZE;
+                this.imageIconCreditsPosY = config.footerBar.C_OFFSET_Y;
+            }
+
+            this.processInputs = function () {
+                // if sound button pressed THEN make sound button action.
+                // if credits button pressed THEN make credits button action.
+            }
+
+            this.updateGameLogic = function () {
+            }
+
+            this.render = function () {
+                drawImageCenteredWH(soundOnImage, this.iconSoundPosX, this.iconSoundPosY, config.footerBar.C_BUTTON_SIZE, config.footerBar.C_BUTTON_SIZE);
+                drawImageCenteredWH(creditsImage, this.imageIconCreditsPosX, this.imageIconCreditsPosY, config.footerBar.C_BUTTON_SIZE, config.footerBar.C_BUTTON_SIZE);
+            }
+        }
+
+
+        // ***** Minimal-framework *****
+        function setupGraphicContext() {
+            game.canvas.ELEMENT = document.getElementById("CANVAS");
+            game.canvas.ELEMENT.width = game.canvas.WIDTH;
+            game.canvas.ELEMENT.height = game.canvas.HEIGHT;
+            game.canvas.CONTEXT = game.canvas.ELEMENT.getContext("2d");
+        }
+
+        function loadResources() {
+            cloudImage.src = "images/cloud.png";
+            backgroundFooterImage.src = "images/background.png";
+            buildingsImage.src = "images/layer_buildings.png";
+            bannerImage.src = "images/banner.png";
+            titleTextImage.src = "images/title_text.png";
+            redRibbonImage.src = "images/red_ribbon.png";
+            soundOnImage.src = "images/sound_on.png";
+            soundOffImage.src = "images/sound_off.png";
+            creditsImage.src = "images/credits.png";
+        }
+
+        // Inputs
+
+        // Navigation and state machine
+        function navigateTo(_screen) {
+            game.navigation.currentScreen = _screen;
+
+            if (game.navigation.currentScreen === game.navigation.C_SCREEN_MENU) {
+                menuScreen.reset();
+            }
+        }
+
+        function setState(_state) {
+            game.state.currentState = _state;
+        }
+
+        function isState(_state) {
+            return game.state.currentState === _state;
+        }
+
+        // Render text
+
+        // Collitions
+        function detectCircleCollision(_x1, _y1, _x2, _y2, _diameter) {
+            let dx = (_x2 - _x1);
+            let dy = (_y2 - _y1);
+
+            return Math.sqrt(dx * dx + dy * dy) <= _diameter;
+        }
+
+        // Buttons
+        function processButtonAction(_buttonDef) {
+            return false;
+        }
+
+        // Strings
+
+        // Sound
+
+        // Graphics
+        function drawImageCentered(_image, _x, _y) {
+            drawImageCenteredWH(_image, _x, _y, _image.width, _image.height);
+        }
+
+        function drawImageCenteredWH(_image, _x, _y, _w, _h) {
+            drawImageCenteredBase(_image, _x, _y, _w, _h);
+        }
+
+        function drawImageCenteredBase(_image, _x, _y, _w, _h) {
+            let prjX = _x - (_w >> 1);
+            let prjY = game.canvas.HEIGHT - _y - (_h >> 1);
+
+            game.canvas.CONTEXT.drawImage(_image, prjX, prjY, _w, _h);
+        }
+
+        // Math
+
+        // Utils & Primitives
+        function rgbaToColor(_r, _g, _b, _a) {
+            _r = _r % 256;
+            _g = _g % 256;
+            _b = _b % 256;
+            var result = 'rgba(' + _r.toString() + "," + _g.toString() + "," + _b.toString() + "," + _a.toString() + ")";
+            return result;
+        }
+    </script>
+</body>
+
+</html>
